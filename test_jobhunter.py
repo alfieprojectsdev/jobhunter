@@ -5,7 +5,7 @@ import shutil
 import pytest
 import pandas as pd
 from pathlib import Path
-from jobhunter import parse_markdown_links, scrape_companies, main, COMPANIES_FILE
+from jobhunter import parse_markdown_links, scrape_companies, main
 
 # -------------------------------
 # UNIT TESTS
@@ -109,3 +109,55 @@ def test_cli_scrape_metadata(monkeypatch, tmp_path):
     df = pd.read_csv(tmp_path / "companies.csv")
     assert "name" in df.columns
     assert df.iloc[0]["name"] == "Acme Corp"
+
+
+def test_cli_crawl_jobs(monkeypatch, tmp_path):
+    """
+    Integration test for Phase 2:
+    - Pretend we already scraped companies.csv
+    - Monkeypatch crawl_jobs to return fake jobs
+    - Run CLI crawl-jobs mode
+    """
+    # Prepare fake companies.csv
+    companies_file = tmp_path / "companies.csv"
+    df = pd.DataFrame([{
+        "name": "Acme Corp",
+        "website": "https://acme.com",
+        "region": "Global",
+        "profile_path": "company-profiles/acme.md",
+        "careers_url": "https://acme.com/careers",
+        "company_size": "50-100",
+        "remote_status": "Fully Remote"
+    }])
+    df.to_csv(companies_file, index=False)
+
+    # Point constants to tmp_path
+    monkeypatch.setattr("jobhunter.COMPANIES_FILE", companies_file)
+    monkeypatch.setattr("jobhunter.JOBS_FILE", tmp_path / "jobs.csv")
+
+    # Fake crawl_jobs implementation
+    def fake_crawl_jobs(companies):
+        return [
+            {
+                "company": "Acme Corp",
+                "job_title": "Backend Engineer",
+                "job_url": "https://acme.com/jobs/123",
+            },
+            {
+                "company": "Acme Corp",
+                "job_title": "Frontend Engineer",
+                "job_url": "https://acme.com/jobs/456",
+            },
+        ]
+
+    monkeypatch.setattr("jobhunter.crawl_jobs", fake_crawl_jobs)
+
+    # Run CLI crawl-jobs
+    import sys
+    sys.argv = ["jobhunter.py", "crawl-jobs"]
+    main()
+
+    # Check jobs.csv created
+    jobs_df = pd.read_csv(tmp_path / "jobs.csv")
+    assert set(jobs_df["job_title"]) == {"Backend Engineer", "Frontend Engineer"}
+    assert all(jobs_df["company"] == "Acme Corp")
